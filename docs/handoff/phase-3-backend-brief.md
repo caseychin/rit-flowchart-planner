@@ -50,8 +50,8 @@ Claude Code to (a) scaffold the surrounding route/server-action wiring and
 
 ## Roadmap (all anticipated Phase 3 tasks, for context)
 
-Mapped to the PRD's MVP feature list. Tasks 6, 7, and 9 are detailed below;
-Task 8 and 10 have their ownership split noted but aren't fully step-by-step
+Mapped to the PRD's MVP feature list. Tasks 6-9 are detailed below;
+Task 10 has its ownership split noted but isn't fully step-by-step
 specced yet — the shape of the whole phase is visible before starting on
 the first slice either way.
 
@@ -247,28 +247,130 @@ described in "Task ownership" above.
 
 ---
 
-## Task 8 — Block CRUD (partial spec — reorder piece only)
+## Task 8 — Block CRUD
 
-**Owner: Split.** Notes, completion-state, and custom-block creation are
-plain field updates/inserts on `flowchart_blocks` — delegate those. The
-`sort_order` reorder logic (what happens to every other block in a
-year/season column when one block moves) has real algorithmic edge cases —
-worth doing yourself if you want the practice, since it's the kind of "here's
-a list, here's a move, what do you update" problem that comes up in
-interviews. Not fully step-by-step specced yet; when you pick this up,
-think about: moving within a column (renumbering `sort_order` for the
-blocks between old and new position) versus moving across columns (also
-changing `year_number`/`season`), and whether to renumber every affected row
-on every move or leave gaps and renumber lazily.
+**Owner: Split.**
 
-**New since this brief was written:** `flowchart_blocks` gained
-`span_group_id` (schema-decisions.md, Decision 9) for multi-term blocks — a
-year-long co-op stored as N linked rows sharing one `span_group_id`, not one
-row with a range. Creating/editing a spanning block (keeping `flowchart_id`,
-`kind`, and consecutive `(year_number, season)` consistent across every row
-in the group) is not DB-enforced and has the same "real invariant, not a
-plain field write" shape as the reorder logic above — bucket it with that
-piece rather than the delegated plain-field work.
+### 8a — Plain field edits and custom blocks (delegate, done)
+
+Built by Claude Code in `src/lib/flowcharts/blocks.ts`, with routes:
+
+| Route | Does |
+|---|---|
+| `PATCH /api/blocks/[id]` | Edit `notes`, `status`, `credit_source`. Any other field is rejected (400), so position/kind can't change here. |
+| `DELETE /api/blocks/[id]` | Delete one block. |
+| `POST /api/flowcharts/[id]/blocks` | Add a `kind='custom'` block (`label`, `year_number`, `season`, optional `credits`) at the end of its column. |
+
+Decisions made there:
+- Any edit sets `is_user_modified = true`, so a future template sync never
+  overwrites a student's notes or status.
+- A block that isn't the caller's (RLS), or a non-uuid id, is a 404, never a 500.
+- Update and delete act on **one row**. Span groups (below) are out of scope
+  for 8a; no code creates them yet, so no span-grouped rows exist.
+- Two simultaneous custom-block creates in one column can get the same
+  `sort_order`. Harmless today; the reorder logic below should tolerate it.
+
+Tests: `tests/flowcharts/blocks.test.ts` (input validation, offline) and
+`tests/flowcharts/blocks-db.test.ts` (dev DB, two users, RLS).
+
+### 8b — Moving a block (You, hands-on)
+
+**Why it's yours:** this is the "here's a list, here's a move, what do you
+update?" problem. Decision 3 keeps position semantic
+(`year_number`, `season`, `sort_order`), so dragging a block on the canvas
+becomes a change to those three fields, for the moved block *and* for its
+neighbours.
+
+#### What the data looks like today
+
+Checked against dev, all three ingested majors: every column (one
+`year_number` + `season` in one flowchart) has `sort_order` 0, 1, 2, ... n-1,
+no gaps, no duplicates. The biggest column has 7 blocks. Instantiation
+(Task 7) copies that numbering; 8a's custom blocks append `max + 1`.
+
+#### Objective
+
+Move one block to position `index` in a target column (same or different),
+and leave every column it touched numbered 0..n-1 again.
+
+Example: Year 1 Fall is `[A, B, C, D]` (sort_order 0-3).
+- Move `D` to index 1 → `[A, D, B, C]`. B and C shift down one.
+- Move `B` to Year 1 Spring `[X, Y]` at index 0 →
+  Fall `[A, C, D]` (C, D shift up), Spring `[B, X, Y]` (X, Y shift down).
+
+#### Suggested shape (same split as Task 7)
+
+```ts
+// Pure: no DB. Given the blocks currently in the source and target columns,
+// return the rows whose position changes.
+function planMove(
+  source: BlockPosition[],      // blocks in the moved block's current column
+  target: BlockPosition[] | null, // null = moving within the same column
+  blockId: string,
+  to: { year_number: number; season: TermSeason; index: number },
+): BlockPosition[]
+
+// DB wrapper: load both columns, call planMove, write the changed rows.
+async function moveBlock(supabase, blockId, to): Promise<Block | null>
+```
+
+Doing the math in a pure function means you can test every edge case
+offline, like `slotsToBlocks`. Return only rows that actually changed, so a
+no-op move writes nothing.
+
+#### Decisions to make (write each into the PR)
+
+1. **Dense renumber vs. gaps.** Renumber 0..n-1 on every move, or space out
+   (0, 10, 20...) and only renumber when you run out of room? With columns
+   of at most ~7 blocks, dense renumbering touches at most ~14 rows. Dense
+   is simpler and also repairs duplicate/gapped numbering from 8a's race.
+2. **Index past the end.** Clamp to "last", or reject with an error?
+3. **Who gets `is_user_modified = true`?** The moved block, surely. What
+   about neighbours whose `sort_order` shifted only because of the move?
+   A future template sync compares positions, so this affects that feature.
+4. **How to write N rows.** supabase-js can't update several rows to
+   *different* values in one call. Options: one `update` per row (simple, not
+   atomic), `upsert` with full rows keyed on `id`, or a Postgres function
+   via `rpc()` (atomic, needs a migration). Same trade-off as issue #15.
+5. **Span-grouped blocks.** Reject moving a row that has a `span_group_id`
+   (simplest; nothing creates groups yet), or move the whole group together?
+
+#### Edge cases to test
+
+- Move within a column: down, up, and onto its own position (no-op, nothing written).
+- Move to index 0 and to the end of a column.
+- Move into an empty column (e.g. a Year 2 Summer with nothing in it).
+- Move out of a column that then becomes empty.
+- Input with a duplicate or gapped `sort_order` (from 8a's race) still
+  comes out 0..n-1, keeping existing relative order (break ties by `id`).
+- Not the caller's block, or a non-uuid id → null (404), matching 8a.
+
+#### Acceptance
+
+After any move: the moved block sits at the requested index of the
+requested column; both touched columns are numbered 0..n-1 with no
+duplicates; every other block keeps its order relative to its neighbours;
+blocks in untouched columns are unchanged.
+
+### 8c — Span groups (You, optional; can wait)
+
+`flowchart_blocks.span_group_id` (Decision 9) links rows that render as one
+block, such as a co-op running Spring + Summer. The rows are expected, but
+not DB-enforced, to share `flowchart_id` and `kind` and sit on consecutive
+terms. **Nothing creates span groups yet**: in all three ingested majors,
+each co-op is its own single-term slot (CS BS has them in Y2 Summer,
+Y3 Spring and Y5 Fall, which aren't consecutive). So spans only appear
+once a student explicitly merges or extends a co-op.
+
+If you build it: one function that creates a group from N block ids (or
+extends a co-op into the next term) and validates the shape. The hard
+question to answer first is **what "consecutive" means** given
+`term_season` = fall, spring, summer, intersession: is Fall → Spring
+consecutive if the student skips intersession, and does Summer → next
+year's Fall count? Then make 8a's update/delete and 8b's move act on the
+whole group.
+
+---
 
 ## Task 9 — Placeholder resolution
 
