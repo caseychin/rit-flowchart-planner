@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { listPrograms } from "@/lib/catalog/queries";
 import { signOut } from "./actions";
 import { NewFlowchartForm } from "./new-flowchart-form";
 
@@ -25,6 +26,9 @@ export default async function FlowchartsPage() {
     throw error;
   }
 
+  // Majors only: minors/immersions get attached to an existing plan, not started from.
+  const programs = await listPrograms(supabase, { type: "major" });
+
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-12">
       <div className="flex items-center justify-between">
@@ -36,7 +40,7 @@ export default async function FlowchartsPage() {
         </form>
       </div>
 
-      <NewFlowchartForm />
+      <NewFlowchartForm programs={programs} />
 
       {flowcharts.length === 0 ? (
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
