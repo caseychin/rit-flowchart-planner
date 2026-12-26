@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database, Tables } from "@/types/supabase";
+import { Constants, type Database, type Tables } from "@/types/supabase";
 
 type Client = SupabaseClient<Database>;
 type TermSeason = Database["public"]["Enums"]["term_season"];
@@ -18,6 +18,28 @@ export interface MoveTarget {
   year_number: number;
   season: TermSeason;
   index: number;
+}
+
+/** A move that can't be done as asked (bad position, span-grouped block). Maps to a 400. */
+export class MoveRejectedError extends Error {}
+
+const TERM_SEASONS: readonly string[] = Constants.public.Enums.term_season;
+
+export function parseMoveTarget(body: unknown): { value: MoveTarget } | { error: string } {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    return { error: "Body must be a JSON object" };
+  }
+  const { year_number, season, index } = body as Record<string, unknown>;
+  if (typeof year_number !== "number" || !Number.isInteger(year_number) || year_number < 1) {
+    return { error: "year_number must be a positive integer" };
+  }
+  if (typeof season !== "string" || !TERM_SEASONS.includes(season)) {
+    return { error: `season must be one of: ${TERM_SEASONS.join(", ")}` };
+  }
+  if (typeof index !== "number" || !Number.isInteger(index) || index < 0) {
+    return { error: "index must be a non-negative integer" };
+  }
+  return { value: { year_number, season: season as TermSeason, index } };
 }
 
 function byPosition(a: BlockPosition, b: BlockPosition): number {
@@ -42,7 +64,7 @@ export function planMove(
   const destination = target === null ? remaining : target.filter((b) => b.id !== blockId).sort(byPosition);
 
   if (!Number.isInteger(to.index) || to.index < 0 || to.index > destination.length) {
-    throw new Error(`Invalid index ${to.index} for a column that will hold ${destination.length + 1} blocks`);
+    throw new MoveRejectedError(`Invalid index ${to.index} for a column that will hold ${destination.length + 1} blocks`);
   }
 
   const finalDestination = [...destination];
@@ -90,7 +112,7 @@ async function loadColumn(
 export async function moveBlock(supabase: Client, blockId: string, to: MoveTarget): Promise<Block | null> {
   const { data: moving, error: movingError } = await supabase
     .from("flowchart_blocks")
-    .select(POSITION_COLUMNS)
+    .select("id, year_number, season, sort_order, flowchart_id, kind, span_group_id")
     .eq("id", blockId)
     .maybeSingle();
   if (movingError) {
@@ -98,6 +120,11 @@ export async function moveBlock(supabase: Client, blockId: string, to: MoveTarge
     throw movingError;
   }
   if (!moving) return null;
+  // Moving one row of a multi-term block would split it. Nothing creates span
+  // groups yet; when something does, move the whole group instead (Task 8c).
+  if (moving.span_group_id) {
+    throw new MoveRejectedError("Blocks that span several terms can't be moved yet");
+  }
 
   const sameColumn = moving.year_number === to.year_number && moving.season === to.season;
   const source = await loadColumn(supabase, moving.flowchart_id, moving.year_number, moving.season);

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/supabase";
 import { instantiateFlowchart } from "@/lib/flowcharts/instantiate";
-import { moveBlock } from "@/lib/flowcharts/move-blocks";
+import { MoveRejectedError, moveBlock } from "@/lib/flowcharts/move-blocks";
 
 // moveBlock against the real dev DB, on flowcharts instantiated from CS BS so
 // the columns hold the real mix of course/placeholder/coop blocks. Runs as
@@ -170,7 +170,32 @@ describe("moveBlock against dev (CS BS flowcharts)", () => {
     expect(await moveBlock(owner, "not-a-uuid", { year_number: 1, season: "fall", index: 0 })).toBeNull();
   });
 
-  // Undecided in the brief (Task 8b decisions 3 and 5). Fill these in once chosen.
-  it.todo("neighbours whose sort_order shifted: is_user_modified stays false / becomes true?");
-  it.todo("a block with a span_group_id: rejected, or the whole group moves together?");
+  // The tests below use the second flowchart; "never touches" above has already run.
+
+  it("leaves neighbours that shifted to make room as not user-modified (decision 3)", async () => {
+    const before = await column(otherFlowchartId, 1, "fall");
+    const last = before[before.length - 1];
+
+    await moveBlock(owner, last.id, { year_number: 1, season: "fall", index: 0 });
+
+    const after = await column(otherFlowchartId, 1, "fall");
+    const neighbours = after.filter((b) => b.id !== last.id);
+    expect(neighbours.map((b) => b.sort_order)).toEqual([1, 2, 3, 4, 5]); // every one of them shifted
+    expect(neighbours.every((b) => b.is_user_modified === false)).toBe(true);
+  });
+
+  it("refuses to move one row of a multi-term block and changes nothing (decision 5)", async () => {
+    const [first] = await column(otherFlowchartId, 2, "fall");
+    const { error } = await owner
+      .from("flowchart_blocks")
+      .update({ span_group_id: crypto.randomUUID() })
+      .eq("id", first.id);
+    if (error) throw error;
+    const before = await allPositions(otherFlowchartId);
+
+    await expect(moveBlock(owner, first.id, { year_number: 2, season: "fall", index: 2 })).rejects.toThrow(
+      MoveRejectedError,
+    );
+    expect(await allPositions(otherFlowchartId)).toEqual(before);
+  });
 });

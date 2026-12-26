@@ -275,6 +275,22 @@ Tests: `tests/flowcharts/blocks.test.ts` (input validation, offline) and
 
 ### 8b — Moving a block (You, hands-on)
 
+**Status: built** in `src/lib/flowcharts/move-blocks.ts` (`planMove` +
+`moveBlock`), exposed as `PATCH /api/blocks/[id]/position` with body
+`{ year_number, season, index }`. Decisions taken:
+1. Dense renumbering: every touched column ends up 0..n-1.
+2. An index past the end is rejected (400), not clamped.
+3. Only the dragged block gets `is_user_modified = true`; neighbours that
+   shift to make room don't.
+4. One `update` per changed row (position columns only), not atomic; a
+   failure midway leaves a column misordered until the next move renumbers
+   it. Same trade-off as issue #15.
+5. A block with a `span_group_id` is refused (400) until 8c exists.
+
+Tests: `tests/flowcharts/move-blocks.test.ts` (offline) and
+`tests/flowcharts/move-blocks-db.test.ts` (dev DB, CS BS flowcharts).
+The original spec follows for reference.
+
 **Why it's yours:** this is the "here's a list, here's a move, what do you
 update?" problem. Decision 3 keeps position semantic
 (`year_number`, `season`, `sort_order`), so dragging a block on the canvas

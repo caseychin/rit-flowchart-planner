@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { planMove, type BlockPosition } from "@/lib/flowcharts/move-blocks";
+import { MoveRejectedError, parseMoveTarget, planMove, type BlockPosition } from "@/lib/flowcharts/move-blocks";
 
 // Offline tests for the move math. Columns are built from ids in display
 // order; `apply` writes planMove's changes back so each test can check the
@@ -141,7 +141,7 @@ describe("planMove rejects impossible moves", () => {
   const spring = col(1, "spring", ["X"]);
 
   it("rejects an index past the end of the column (decision: reject, don't clamp)", () => {
-    expect(() => planMove(fall, null, "A", { ...FALL, index: 3 })).toThrow();
+    expect(() => planMove(fall, null, "A", { ...FALL, index: 3 })).toThrow(MoveRejectedError);
     expect(() => planMove(fall, spring, "A", { ...SPRING, index: 2 })).toThrow();
   });
 
@@ -152,5 +152,22 @@ describe("planMove rejects impossible moves", () => {
 
   it("rejects a block that isn't in the source column", () => {
     expect(() => planMove(fall, spring, "X", { ...SPRING, index: 0 })).toThrow();
+  });
+});
+
+describe("parseMoveTarget", () => {
+  it("accepts a year, season and index", () => {
+    expect(parseMoveTarget({ year_number: 2, season: "spring", index: 0 })).toEqual({
+      value: { year_number: 2, season: "spring", index: 0 },
+    });
+  });
+
+  it("rejects a bad year, season or index, and a non-object body", () => {
+    expect(parseMoveTarget({ year_number: 0, season: "fall", index: 0 })).toHaveProperty("error");
+    expect(parseMoveTarget({ year_number: 1, season: "winter", index: 0 })).toHaveProperty("error");
+    expect(parseMoveTarget({ year_number: 1, season: "fall", index: -1 })).toHaveProperty("error");
+    expect(parseMoveTarget({ year_number: 1, season: "fall", index: "2" })).toHaveProperty("error");
+    expect(parseMoveTarget({ year_number: 1, season: "fall" })).toHaveProperty("error");
+    expect(parseMoveTarget(null)).toHaveProperty("error");
   });
 });
