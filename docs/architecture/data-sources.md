@@ -697,6 +697,19 @@ reference flowchart PDF and are the mechanism behind placeholder resolution.
 
 Also present: `HNRS`, `ACTV`, `SMTL`, `ARTH`, `DUAL`, plus NTID-specific groups.
 
+**Coverage depends on which subjects are ingested (2026-12-26).** Gen Ed
+perspective courses mostly come from the College of Liberal Arts, which no
+curriculum stubs. `scripts/ingest-tigercenter.ts` therefore adds a fixed
+`GEN_ED_SUBJECTS` list (ANTH, CRIM, ECON, ENGL, HIST, PHIL, POLS, PRFL, PSYC,
+SOCI, STSO, WGST: 12 of CLA's 32 subjects) to the stub-derived scope. Dev
+after that run, courses per tag: Artistic 35, Global 33, Ethical 52,
+Social 73, Mathematical 43, GE Elective 356, Writing Intensive: Program 28,
+First Year 1. **Still 0:** Scientific Principles and Natural Science Inquiry
+(science subjects like BIOL/CHEM aren't ingested, and RIT's own text
+"Scientif Princples Perspective" fails the matcher as ambiguous), and
+Writing Intensive: Gen Ed (description "Writing Intensive: Gen Ed" doesn't
+uniquely match). Both are reported in run stats, not guessed.
+
 **Gap: there is no Immersion attribute.** Immersions are 3-course sequences, not
 single-course tags — confirmed they come from the Programs API, via separate
 immersion program pages rather than this vocabulary table. See "Immersions"
