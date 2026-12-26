@@ -141,8 +141,12 @@ refresh its own row but can never overwrite a higher-priority source. A
 single observed term must never produce confidence above 0.5, which
 `confidence.test.ts` guards.
 
-**App (`src/app/`, `src/lib/supabase/`).** Currently minimal: login, a
-flowcharts list, and a server action that creates a flowchart. Server code
+**App (`src/app/`, `src/lib/`).** Login, a flowcharts list, and a server
+action that creates a flowchart, blank or from a major
+(`src/lib/flowcharts/instantiate.ts`). Block edits/custom blocks live in
+`src/lib/flowcharts/blocks.ts` behind `src/app/api/blocks/` and
+`src/app/api/flowcharts/[id]/blocks/`; there is no flowchart canvas page
+yet. Server code
 uses `createClient()` from `src/lib/supabase/server.ts` and takes `user_id`
 from the server session, never from client input. RLS is the real access
 boundary. `src/proxy.ts` refreshes the auth session on every request.
