@@ -398,6 +398,27 @@ likely needs a real validation call that isn't fully speced anywhere yet
 matching `catalog_attributes` tag?) — a good opportunity to make and
 document an actual engineering decision rather than transcribe one.
 
+### Decisions (2026-12-26)
+
+1. **No Gen Ed tag validation in v1.** Any catalog course can fill any
+   placeholder. Slots don't record which tag they need
+   (`required_attribute_id` is null on every ingested slot), so checking
+   would mean inferring the tag from the label text. Open follow-up:
+   schema-decisions.md, "Flag: placeholder slots don't carry their Gen Ed tag".
+2. **Filling an already-filled placeholder overwrites `course_id`.** The
+   student can change it back.
+3. **Immersion placeholders accept any course**, same as (1); there are no
+   immersion course lists to check against yet.
+4. **A course id that isn't in the catalog throws** (the foreign key rejects
+   it). It's treated as a data-entry error; items that aren't catalog
+   courses belong in custom blocks (Task 8a).
+
+**Status: built** in `src/lib/flowcharts/resolve-placeholder.ts`, exposed as
+`PATCH /api/blocks/[id]/course` with body `{ course_id }`. Not a placeholder,
+or a course not in the catalog → 400; not the caller's block → 404.
+
+Tests: `tests/flowcharts/resolve-placeholder-db.test.ts`.
+
 ### Objective
 
 Given a `flowchart_blocks` row with `kind = 'placeholder'` and a chosen
