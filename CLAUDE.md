@@ -296,6 +296,9 @@ actually still open, tracked in `docs/architecture/schema-decisions.md`:
   decision — nullable `year_number` vs. a separate table — before it can
   be). This blocks *resolving* an immersion placeholder to a specific
   course, not instantiating a flowchart in the first place.
+- Placeholder slots don't record which Gen Ed tag they need
+  (`required_attribute_id` is never written), so placeholder resolution
+  (Task 9) accepts any catalog course in v1.
 - No confirmed example of RIT's inline degree-option-cluster shape
   (`catalog_requirement_groups`) has been found yet; the write path exists
   but is untested against real data.

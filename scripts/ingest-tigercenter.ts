@@ -46,18 +46,27 @@ async function loadAttributeIdMap(client: SupabaseClient<Database>): Promise<Map
   return new Map(rows.map((row) => [`${row.group_code} ${row.value_code}`, row.id]));
 }
 
+// Most Gen Ed perspective courses come from the College of Liberal Arts, and
+// no curriculum stubs them, so without this list a Gen Ed placeholder can only
+// be filled from the handful of tagged courses in engineering/science subjects.
+// A deliberate subset of CLA's ~32 subjects, not the whole college.
+const GEN_ED_SUBJECTS = [
+  "ANTH", "CRIM", "ECON", "ENGL", "HIST", "PHIL",
+  "POLS", "PRFL", "PSYC", "SOCI", "STSO", "WGST",
+];
+
 async function loadSubjectScope(client: SupabaseClient<Database>): Promise<string[]> {
   const rows = await selectAll((from, to) =>
     client.from("catalog_courses").select("subject_code").order("id").range(from, to),
   );
-  const subjects = [...new Set(rows.map((row) => row.subject_code))].sort();
-  if (subjects.length === 0) {
+  const stubbed = new Set(rows.map((row) => row.subject_code));
+  if (stubbed.size === 0) {
     throw new Error(
       "No catalog_courses rows found — run `npm run ingest:programs` first. " +
         "Task 3 scopes its TigerCenter subject search to whatever Task 2 already stubbed.",
     );
   }
-  return subjects;
+  return [...new Set([...stubbed, ...GEN_ED_SUBJECTS])].sort();
 }
 
 async function fetchAllSectionsForSubject(
@@ -144,7 +153,7 @@ async function main() {
     );
 
     const subjectScope = await loadSubjectScope(client);
-    console.log(`Subject scope (from existing catalog_courses stubs): ${subjectScope.join(", ")}`);
+    console.log(`Subject scope (existing catalog_courses stubs + Gen Ed subjects): ${subjectScope.join(", ")}`);
 
     let coursesNew = 0;
     let coursesUpdated = 0;

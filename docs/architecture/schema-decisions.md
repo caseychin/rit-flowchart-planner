@@ -328,6 +328,24 @@ will need one of:
 
 ---
 
+## Flag — placeholder slots don't carry their Gen Ed tag (open, 2026-12-26)
+
+`catalog_requirement_slots.required_attribute_id` exists so a placeholder
+like "General Education: Artistic Perspective" can say which
+`catalog_attributes` tag (`PERS ARTISTIC`) a course needs to satisfy it. No
+ingest step writes it: it is null on every slot in dev. Task 9 therefore
+resolves placeholders **without** tag validation in v1 (any catalog course
+is accepted).
+
+**To fix later:** populate `required_attribute_id` during Programs API
+ingest, mapping each Gen Ed placeholder label to its tag. That mapping is a
+judgment call (labels like "General Education: Elective (Lab Science 2)" or
+"Immersion 1 (WI)" don't map to one tag), so decide it deliberately rather
+than by substring. Then validation can be added, warn-only per CLAUDE.md,
+and only where tag coverage is good: Scientific Principles and Natural
+Science Inquiry have 0 tagged courses in dev (see data-sources.md, "Gen Ed
+attribute vocabulary").
+
 ## Flag — no confirmed example of inline degree-option clusters
 (`catalog_requirement_groups`) in the Programs API
 
